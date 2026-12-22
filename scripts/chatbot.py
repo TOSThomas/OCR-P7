@@ -21,7 +21,7 @@ load_dotenv()
 # ============================================================
 
 llm = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     temperature=0.2
 )
 
@@ -90,6 +90,126 @@ def normalize_text(text):
     return re.sub(r"\s+", " ", text.lower()).strip()
 
 
+def extract_period(question):
+    question = normalize_text(question)
+
+    months = {
+        "janvier": 1,
+        "fevrier": 2,
+        "mars": 3,
+        "avril": 4,
+        "mai": 5,
+        "juin": 6,
+        "juillet": 7,
+        "aout": 8,
+        "septembre": 9,
+        "octobre": 10,
+        "novembre": 11,
+        "decembre": 12,
+    }
+
+    for month_name, month_number in months.items():
+
+        pattern = rf"\b{month_name}\s+(20\d{{2}})\b"
+        match = re.search(pattern, question)
+
+        if match:
+            year = int(match.group(1))
+
+            period_start = datetime(
+                year, month_number, 1,
+                tzinfo=timezone.utc
+            )
+
+            if month_number == 12:
+                period_end = datetime(
+                    year + 1, 1, 1,
+                    tzinfo=timezone.utc
+                )
+            else:
+                period_end = datetime(
+                    year, month_number + 1, 1,
+                    tzinfo=timezone.utc
+                )
+
+            return period_start, period_end
+
+    return None, None
+
+
+def is_free_event(event):
+    conditions = normalize_text(
+        event.get("conditions_fr", "")
+    )
+
+    if not conditions:
+        return False
+
+    # Si un tarif payant est mentionné, on exclut l'événement
+    paid_indicators = [
+        "plein tarif",
+        "tarif reduit",
+        "tarif adulte",
+        "tarif enfant",
+        "payant",
+    ]
+
+    if any(indicator in conditions for indicator in paid_indicators):
+        return False
+
+    # Détection d'un prix en euros
+    if re.search(r"\d+(?:[.,]\d+)?\s*€", conditions):
+        return False
+
+    # Recherche d'une indication explicite de gratuité
+    free_keywords = [
+        "gratuit",
+        "gratuite",
+        "entree libre",
+        "acces libre",
+        "sans frais",
+    ]
+
+    return any(keyword in conditions for keyword in free_keywords)
+
+
+def is_for_children(event):
+
+    age_min = event.get("age_min")
+    age_max = event.get("age_max")
+
+    # Vérification des âges renseignés
+    if age_min is not None and age_min >= 18:
+        return False
+
+    if age_max is not None and age_max <= 17:
+        return True
+
+    # Analyse du titre et de la description
+    text = normalize_text(
+        event.get("title", "") + " "
+        + event.get("description", "")
+    )
+
+    # Expressions indiquant un public jeune
+    children_keywords = [
+        "pour les enfants",
+        "pour enfant",
+        "jeune public",
+        "spectacle enfant",
+        "spectacle pour enfants",
+        "a partir de 2 ans",
+        "a partir de 3 ans",
+        "a partir de 4 ans",
+        "a partir de 5 ans",
+        "a partir de 6 ans",
+    ]
+
+    return any(
+        keyword in text
+        for keyword in children_keywords
+    )
+
 # ============================================================
 # RECHERCHE DES ÉVÉNEMENTS
 # ============================================================
@@ -100,17 +220,25 @@ def retrieve_events(question, history=None, top_k=5):
 
     # Reconstituer une question de recherche avec le contexte
     # des derniers messages utilisateur.
-    previous_questions = []
+    normalized_question = normalize_text(question)
 
-    if history:
-        previous_questions = [
-            user_message
-            for user_message, _ in history[-2:]
-        ]
+    if history and (
+        "adulte" in normalized_question
+        or "enfant" in normalized_question
+    ):
+        previous_question = history[-1][0]
 
-    retrieval_query = " ".join(
-        previous_questions + [question]
-    )
+        previous_question = re.sub(
+            r"\b(enfants?|adultes?|jeune\s+public)\b",
+            " ",
+            previous_question,
+            flags=re.IGNORECASE
+        )
+
+        retrieval_query = previous_question + " " + question
+
+    else:
+        retrieval_query = question
 
     # Recherche élargie pour compenser les événements passés
     # qui peuvent occuper les premières positions FAISS.
@@ -124,20 +252,54 @@ def retrieve_events(question, history=None, top_k=5):
 
     # Par défaut, on recherche des événements à venir.
     # Les recherches historiques conservent les événements passés.
-    historical_search = is_past_search(retrieval_query)
+    period_start, period_end = extract_period(retrieval_query)
+
+    historical_search = (
+        is_past_search(retrieval_query)
+        or (period_start is not None and period_start < now)
+    )
 
     filtered_events = []
 
     for event in results:
 
+        date_start = parse_event_date(
+            event.get("date_start") or event.get("firstdate_begin")
+        )
+
         date_end = parse_event_date(
             event.get("date_end") or event.get("lastdate_end")
         )
 
-        # Écarter les événements terminés pour une recherche
-        # de sorties à venir.
-        if not historical_search:
+        # Filtrage selon la période demandée
+        if period_start is not None and period_end is not None:
+
+            if date_start is None or date_end is None:
+                continue
+
+            if date_start >= period_end or date_end < period_start:
+                continue
+
+        # Sans période précise, on conserve le comportement actuel
+        elif not historical_search:
+
             if date_end is None or date_end < now:
+                continue
+
+        # Filtrage des événements gratuits
+        if "gratuit" in normalize_text(retrieval_query):
+            if not is_free_event(event):
+                continue
+
+        # Filtrage du public ciblé
+        normalized_query = normalize_text(retrieval_query)
+
+        if "enfant" in normalized_query:
+            if not is_for_children(event):
+                continue
+
+        elif "adulte" in normalized_query:
+            if is_for_children(event):
                 continue
 
         filtered_events.append(event)
@@ -200,6 +362,7 @@ def retrieve_events(question, history=None, top_k=5):
 # CONSTRUCTION DU CONTEXTE
 # ============================================================
 
+
 def format_context(events):
 
     if not events:
@@ -209,8 +372,65 @@ def format_context(events):
 
     for i, event in enumerate(events, start=1):
 
-        description = event.get("description", "")
+        description = event.get("description") or "Non renseignée"
 
+        # Informations tarifaires
+        conditions = event.get("conditions_fr")
+
+        if not conditions or conditions == "0":
+            conditions = "Non renseignées"
+
+        # Mode de participation
+        attendance = event.get("attendancemode") or "Non renseigné"
+
+        # Âges
+        age_min = event.get("age_min")
+        age_max = event.get("age_max")
+
+        if age_min is not None and age_max is not None:
+            age = f"De {int(age_min)} à {int(age_max)} ans"
+
+        elif age_min is not None:
+            age = f"À partir de {int(age_min)} ans"
+
+        elif age_max is not None:
+            age = f"Jusqu'à {int(age_max)} ans"
+
+        else:
+            age = "Non renseigné"
+
+        # Informations de réservation
+        registration = event.get("registration") or []
+        registration_info = []
+
+        for item in registration:
+
+            if isinstance(item, dict) and item.get("value"):
+
+                registration_info.append(
+                    f"{item.get('type', 'contact')} : {item['value']}"
+                )
+
+        if registration_info:
+            registration_text = "\n".join(registration_info)
+        else:
+            registration_text = "Aucune information renseignée"
+
+        # Accessibilité
+        accessibility = event.get("accessibility_label_fr")
+
+        if isinstance(accessibility, list):
+            accessibility = ", ".join(accessibility)
+
+        if not accessibility:
+            accessibility = "Non renseignée"
+
+        location_access = (
+            event.get("location_access_fr")
+            or "Non renseigné"
+        )
+
+        # Occurrences
         occurrence_lines = []
 
         for occurrence in event.get("occurrences", []):
@@ -225,22 +445,32 @@ def format_context(events):
 
         context.append(
             f"""
-Événement {i}
+                Événement {i}
 
-Titre : {event.get('title', 'Non renseigné')}
+                Titre : {event.get('title', 'Non renseigné')}
+                Description : {description}
 
-Description : {description}
+                Lieu : {event.get('location', 'Non renseigné')}
 
-Lieu : {event.get('location', 'Non renseigné')}
+                Tarifs et conditions : {conditions}
+                Mode de participation : {attendance}
+                Âge : {age}
 
-Occurrences disponibles :
-{occurrences_text}
+                Informations de réservation et de contact :
+                {registration_text}
 
-Pertinence sémantique : {event.get('similarity', 0):.3f}
-"""
+                Accessibilité : {accessibility}
+                Informations d'accès : {location_access}
+
+                Occurrences disponibles :
+                {occurrences_text}
+
+                Lien de l'événement : {event.get('canonicalurl', 'Non renseigné')}
+            """
         )
 
     return "\n".join(context)
+
 
 
 # ============================================================
