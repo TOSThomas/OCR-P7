@@ -33,14 +33,20 @@ def create_faiss_index(embeddings, chunks, output_dir="models"):
         os.path.join(output_dir, "events.index")
     )
     metadata = chunks.to_dict(orient="records")
+    metadata = sanitize_json(metadata)
 
-    with open(os.path.join(output_dir, "events_metadata.json"), "w", encoding="utf-8") as file:
+    with open(
+        os.path.join(output_dir, "events_metadata.json"),
+        "w",
+        encoding="utf-8"
+    ) as file:
         json.dump(
             metadata,
             file,
             ensure_ascii=False,
             indent=2,
-            default=str
+            default=str,
+            allow_nan=False
         )
 
     print("Faiss OK")
@@ -84,3 +90,25 @@ def search_events(query, model, index, metadata, top_k=5):
         results.append(event)
 
     return results
+
+
+def sanitize_json(value):
+    """Convertit les valeurs non compatibles JSON en valeurs standard."""
+    if isinstance(value, dict):
+        return {
+            key: sanitize_json(val)
+            for key, val in value.items()
+        }
+
+    if isinstance(value, list):
+        return [sanitize_json(item) for item in value]
+
+    if isinstance(value, (float, np.floating)):
+        if np.isnan(value):
+            return None
+        return float(value)
+
+    if isinstance(value, np.integer):
+        return int(value)
+
+    return value
