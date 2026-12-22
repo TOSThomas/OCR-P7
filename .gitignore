@@ -1,0 +1,30 @@
+# Environnement Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Variables d'environnement
+.env
+.env.*
+
+# On conserve le modèle d'exemple
+!.env.example
+
+# Tests et qualité
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# IDE
+.vscode/
+
+# Données locales
+data/raw/*
+data/processed/*
+data/faiss_index/*
+
+# On conserve les dossiers vides
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/faiss_index/.gitkeep
