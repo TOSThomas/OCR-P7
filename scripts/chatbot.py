@@ -2,6 +2,7 @@
 import re
 import unicodedata
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
@@ -54,6 +55,18 @@ def parse_event_date(value):
         return None
 
 
+def format_event_datetime(value):
+    date = parse_event_date(value)
+
+    if date is None:
+        return "Non renseignée"
+
+    paris_timezone = ZoneInfo("Europe/Paris")
+    date = date.astimezone(paris_timezone)
+
+    return date.strftime("%d/%m/%Y à %Hh%M")
+
+
 def is_past_search(question):
     """
     Détermine si l'utilisateur recherche explicitement
@@ -88,6 +101,75 @@ def normalize_text(text):
     )
 
     return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def extract_department_code(question):
+    question = normalize_text(question)
+
+    departments = {
+        "75": ["paris"],
+        "77": ["seine-et-marne", "seine et marne"],
+        "78": ["yvelines"],
+        "91": ["essonne"],
+        "92": ["hauts-de-seine", "hauts de seine"],
+        "93": ["seine-saint-denis", "seine saint denis"],
+        "94": ["val-de-marne", "val de marne"],
+        "95": ["val-d-oise", "val d-oise", "val d oise"],
+    }
+
+    # Recherche par nom de département.
+    for code, names in departments.items():
+        for name in names:
+            if name in question:
+                return code
+
+    # Recherche par numéro de département :
+    # "dans le 78", "dans le département 78", etc.
+    match = re.search(
+        r"\b(?:departement\s*)?(?:dans\s+le\s+)?(75|77|78|91|92|93|94|95)\b",
+        question
+    )
+
+    if match:
+        return match.group(1)
+
+    return None
+
+
+def remove_location_from_query(question):
+    question = question.lower()
+
+    locations = [
+        "paris",
+        "seine-et-marne",
+        "seine et marne",
+        "yvelines",
+        "essonne",
+        "hauts-de-seine",
+        "hauts de seine",
+        "seine-saint-denis",
+        "seine saint denis",
+        "val-de-marne",
+        "val de marne",
+        "val-d-oise",
+        "val d-oise",
+        "val d oise"
+    ]
+
+    for location in locations:
+        question = re.sub(
+            rf"\b(?:à|dans|sur)\s+(?:le\s+|les\s+)?{re.escape(location)}\b",
+            " ",
+            question
+        )
+
+    question = re.sub(
+        r"\bdans\s+le\s+departement\s+(75|77|78|91|92|93|94|95)\b",
+        " ",
+        question
+    )
+
+    return re.sub(r"\s+", " ", question).strip()
 
 
 def extract_period(question):
@@ -214,36 +296,117 @@ def is_for_children(event):
 # RECHERCHE DES ÉVÉNEMENTS
 # ============================================================
 
+def is_follow_up_question(question):
+    question = normalize_text(question)
+
+    follow_up_starters = [
+        "et ",
+        "aussi ",
+        "plutot ",
+        "sinon ",
+        "dans ce cas "
+    ]
+
+    return any(
+        question.startswith(starter)
+        for starter in follow_up_starters
+    )
+
+
 def retrieve_events(question, history=None, top_k=5):
 
     now = datetime.now(timezone.utc)
 
-    # Reconstituer une question de recherche avec le contexte
-    # des derniers messages utilisateur.
-    normalized_question = normalize_text(question)
+    # Reconstituer la recherche avec le contexte des questions précédentes.
+    if history and is_follow_up_question(question):
 
-    if history and (
-        "adulte" in normalized_question
-        or "enfant" in normalized_question
-    ):
-        previous_question = history[-1][0]
+        previous_questions = [
+            user_message for user_message, _ in history
+        ]
 
-        previous_question = re.sub(
-            r"\b(enfants?|adultes?|jeune\s+public)\b",
+        # Retrouver la dernière question qui introduisait un sujet complet.
+        base_index = len(previous_questions) - 1
+
+        while (
+            base_index > 0
+            and is_follow_up_question(previous_questions[base_index])
+        ):
+            base_index -= 1
+
+        base_question = previous_questions[base_index]
+
+        # Récupérer les questions de suivi depuis ce sujet.
+        follow_up_questions = (
+            previous_questions[base_index + 1:] + [question]
+        )
+
+        # Retirer le critère de public de la question initiale.
+        base_question = re.sub(
+            r"\bpour\s+les?\s+(enfants?|adultes?|jeune\s+public)\b",
             " ",
-            previous_question,
+            base_question,
             flags=re.IGNORECASE
         )
 
-        retrieval_query = previous_question + " " + question
+        base_question = re.sub(
+            r"\s+",
+            " ",
+            base_question
+        ).strip()
+
+        context_parts = [base_question]
+
+        # Retenir le dernier public demandé.
+        requested_audience = None
+
+        for follow_up in follow_up_questions:
+
+            normalized_follow_up = normalize_text(follow_up)
+
+            if "enfant" in normalized_follow_up:
+                requested_audience = "enfants"
+
+            elif "adulte" in normalized_follow_up:
+                requested_audience = "adultes"
+
+            # Éviter de conserver les anciens critères de public.
+            cleaned_follow_up = re.sub(
+                r"\bet\s+pour\s+les?\s+(enfants?|adultes?|jeune\s+public)\b",
+                " ",
+                follow_up,
+                flags=re.IGNORECASE
+            )
+
+            cleaned_follow_up = re.sub(
+                r"\s+",
+                " ",
+                cleaned_follow_up
+            ).strip()
+
+            if cleaned_follow_up:
+                context_parts.append(cleaned_follow_up)
+
+        if requested_audience:
+            context_parts.append(f"pour {requested_audience}")
+
+        retrieval_query = " ".join(context_parts)
 
     else:
         retrieval_query = question
 
     # Recherche élargie pour compenser les événements passés
     # qui peuvent occuper les premières positions FAISS.
+    # Séparer le thème de recherche de la localisation.
+    department_code = extract_department_code(retrieval_query)
+
+    semantic_query = remove_location_from_query(retrieval_query)
+
+    print("QUESTION DE RECHERCHE :", retrieval_query)
+    print("REQUÊTE SÉMANTIQUE :", semantic_query)
+
+    # Recherche sémantique sans la localisation.
     results = search_events(
-        retrieval_query,
+        semantic_query,
         model,
         index,
         metadata,
@@ -261,7 +424,35 @@ def retrieve_events(question, history=None, top_k=5):
 
     filtered_events = []
 
+
+    if department_code:
+        print(f"Filtrage géographique : département {department_code}")
+
     for event in results:
+
+        # Filtrage géographique selon le code postal.
+        if department_code:
+
+            postcode = str(
+                event.get("location_postalcode") or ""
+            )
+
+            postcode = re.sub(r"\D", "", postcode)
+
+            if not postcode.startswith(department_code):
+
+                # Pour Paris, on peut aussi vérifier le nom de la ville
+                # si le code postal n'est pas renseigné.
+                if department_code == "75":
+                    city = normalize_text(
+                        event.get("location_city", "")
+                    )
+
+                    if city != "paris":
+                        continue
+
+                else:
+                    continue
 
         date_start = parse_event_date(
             event.get("date_start") or event.get("firstdate_begin")
@@ -434,10 +625,12 @@ def format_context(events):
         occurrence_lines = []
 
         for occurrence in event.get("occurrences", []):
+            date_start = format_event_datetime(occurrence.get("date_start"))
+            date_end = format_event_datetime(occurrence.get("date_end"))
 
             occurrence_lines.append(
-                f"- Début : {occurrence.get('date_start', 'Non renseigné')} "
-                f"| Fin : {occurrence.get('date_end', 'Non renseignée')} "
+                f"- Début : {date_start} "
+                f"| Fin : {date_end} "
                 f"| URL : {occurrence.get('canonicalurl', 'Non renseignée')}"
             )
 
