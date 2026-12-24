@@ -136,8 +136,41 @@ def extract_department_code(question):
     return None
 
 
-def remove_location_from_query(question):
-    question = question.lower()
+def extract_city(question, events_metadata):
+    """
+    Détecte une ville présente dans la question
+    à partir des villes disponibles dans les métadonnées.
+    """
+
+    normalized_question = normalize_text(question)
+
+    cities = {
+        normalize_text(event.get("location_city"))
+        for event in events_metadata
+        if isinstance(event.get("location_city"), str)
+        and event.get("location_city").strip()
+    }
+
+    # Tester les noms les plus longs en premier
+    # pour éviter les correspondances partielles.
+    for city in sorted(cities, key=len, reverse=True):
+
+        pattern = rf"(?<!\w){re.escape(city)}(?!\w)"
+
+        if re.search(pattern, normalized_question):
+            return city
+
+    return None
+
+
+def remove_location_from_query(question, city=None):
+
+    question = normalize_text(question)
+
+    # Supprimer la ville détectée.
+    if city:
+        pattern = rf"(?<!\w){re.escape(city)}(?!\w)"
+        question = re.sub(pattern, " ", question)
 
     locations = [
         "paris",
@@ -158,16 +191,19 @@ def remove_location_from_query(question):
 
     for location in locations:
         question = re.sub(
-            rf"\b(?:à|dans|sur)\s+(?:le\s+|les\s+)?{re.escape(location)}\b",
+            rf"\b(?:a|dans|sur)\s+(?:le\s+|les\s+)?{re.escape(location)}\b",
             " ",
             question
         )
 
+    # Supprimer les références aux départements.
     question = re.sub(
         r"\bdans\s+le\s+departement\s+(75|77|78|91|92|93|94|95)\b",
         " ",
         question
     )
+
+    question = re.sub(r"\b(?:a|dans|sur)\s*$", "", question)
 
     return re.sub(r"\s+", " ", question).strip()
 
@@ -397,20 +433,34 @@ def retrieve_events(question, history=None, top_k=5):
     # Recherche élargie pour compenser les événements passés
     # qui peuvent occuper les premières positions FAISS.
     # Séparer le thème de recherche de la localisation.
+    # Détection de la ville et du département.
+    city = extract_city(retrieval_query, metadata)
     department_code = extract_department_code(retrieval_query)
 
-    semantic_query = remove_location_from_query(retrieval_query)
+    # Suppression de la localisation pour la recherche sémantique.
+    semantic_query = remove_location_from_query(
+        retrieval_query,
+        city
+    )
 
     print("QUESTION DE RECHERCHE :", retrieval_query)
+    print("VILLE DÉTECTÉE :", city)
+    print("DÉPARTEMENT DÉTECTÉ :", department_code)
     print("REQUÊTE SÉMANTIQUE :", semantic_query)
 
-    # Recherche sémantique sans la localisation.
+    # Si une localisation est précisée, parcourir tout l'index
+    # pour ne pas éliminer les événements de cette zone trop tôt.
+    if city or department_code:
+        candidate_count = index.ntotal
+    else:
+        candidate_count = min(top_k * 50, index.ntotal)
+
     results = search_events(
         semantic_query,
         model,
         index,
         metadata,
-        top_k=min(top_k * 50, index.ntotal)
+        top_k=candidate_count
     )
 
     # Par défaut, on recherche des événements à venir.
@@ -424,14 +474,29 @@ def retrieve_events(question, history=None, top_k=5):
 
     filtered_events = []
 
+    if city:
+        print(f"Filtrage géographique : ville de {city}")
 
-    if department_code:
+    elif department_code:
         print(f"Filtrage géographique : département {department_code}")
+        
 
     for event in results:
 
-        # Filtrage géographique selon le code postal.
-        if department_code:
+        # Filtrage géographique.
+        # Si une ville est détectée, elle est prioritaire
+        # sur le département.
+
+        if city:
+
+            event_city = normalize_text(
+                event.get("location_city", "")
+            )
+
+            if event_city != city:
+                continue
+
+        elif department_code:
 
             postcode = str(
                 event.get("location_postalcode") or ""
@@ -441,14 +506,12 @@ def retrieve_events(question, history=None, top_k=5):
 
             if not postcode.startswith(department_code):
 
-                # Pour Paris, on peut aussi vérifier le nom de la ville
-                # si le code postal n'est pas renseigné.
                 if department_code == "75":
-                    city = normalize_text(
+                    event_city = normalize_text(
                         event.get("location_city", "")
                     )
 
-                    if city != "paris":
+                    if event_city != "paris":
                         continue
 
                 else:

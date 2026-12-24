@@ -133,6 +133,7 @@ def create_chunks(df, chunk_size=500, overlap=100):
         uid = get_text_value(row, "uid")
         title = get_text_value(row, "title")
         description = get_text_value(row, "description_fr")
+        keywords = get_text_value(row, "keywords_fr")
 
         if not is_valid_description(description):
             description = ""
@@ -162,6 +163,9 @@ def create_chunks(df, chunk_size=500, overlap=100):
 
         if title:
             text_parts.append(f"Titre : {title}")
+
+        if keywords:
+            text_parts.append(f"Mots-clés : {keywords}")
 
         if description:
             text_parts.append(f"Description : {description}")
@@ -235,6 +239,7 @@ def create_chunks(df, chunk_size=500, overlap=100):
                 # Description
                 "description": description,
                 "canonicalurl": get_text_value(row, "canonicalurl"),
+                "keywords_fr": keywords,
 
                 # Tarifs et réservation
                 "conditions_fr": conditions,
