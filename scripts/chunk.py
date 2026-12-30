@@ -56,51 +56,31 @@ def get_structured_value(row, column):
 # DECOUPAGE DU TEXTE
 # ============================================================
 
+
 def split_text(text, chunk_size=500, overlap=100):
     """
     Découpe un texte en morceaux de taille limitée.
-    Le chevauchement conserve le contexte entre deux morceaux.
+    Chaque morceau reprend une partie du précédent
+    pour conserver le contexte.
     """
 
     if not isinstance(text, str) or not text.strip():
         return []
 
-    words = text.split()
+    if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
+        raise ValueError("Paramètres de découpage invalides.")
+
+    text = text.strip()
     chunks = []
-    current_chunk = []
-    current_length = 0
 
-    for word in words:
+    step = chunk_size - overlap
 
-        word_length = len(word) + 1
-
-        if current_length + word_length > chunk_size and current_chunk:
-
-            chunks.append(" ".join(current_chunk))
-
-            overlap_words = []
-            overlap_length = 0
-
-            for previous_word in reversed(current_chunk):
-
-                length = len(previous_word) + 1
-
-                if overlap_length + length > overlap:
-                    break
-
-                overlap_words.insert(0, previous_word)
-                overlap_length += length
-
-            current_chunk = overlap_words
-            current_length = overlap_length
-
-        current_chunk.append(word)
-        current_length += word_length
-
-    if current_chunk:
-        chunks.append(" ".join(current_chunk))
+    for start in range(0, len(text), step):
+        chunk = text[start:start + chunk_size]
+        chunks.append(chunk)
 
     return chunks
+
 
 
 # ============================================================
