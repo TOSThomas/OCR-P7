@@ -5,78 +5,125 @@ import json
 import os
 
 
+# ============================================================
+# CREATION DE L'INDEX
+# ============================================================
+
 def create_faiss_index(embeddings, chunks, output_dir="models"):
+    """
+    Crée un index FAISS à partir des embeddings
+    et sauvegarde les métadonnées des événements.
+    """
 
-    os.makedirs(output_dir, exist_ok=True)
-
-    vectors = np.asarray(
-        embeddings,
-        dtype="float32"
-    )
-
-    # Vérification des dimensions
-    if len(vectors) != len(chunks):
-        raise ValueError("Le nombre d'embeddings doit correspondre au nombre de chunks.")
+    vectors = np.asarray(embeddings, dtype="float32")
 
     if vectors.ndim != 2 or vectors.shape[0] == 0:
-        raise ValueError("Embeddings invalides ou vides.")
+        raise ValueError("Les embeddings sont vides ou invalides.")
 
-    # On normalise et crée l'index
+    if len(vectors) != len(chunks):
+        raise ValueError(
+            "Le nombre d'embeddings doit correspondre au nombre de chunks."
+        )
+
+    # Normalisation des vecteurs pour utiliser la similarité cosinus
     faiss.normalize_L2(vectors)
+
     dimension = vectors.shape[1]
+
+    # Création de l'index
     index = faiss.IndexFlatIP(dimension)
     index.add(vectors)
 
-    # Puis on sauvegarde
-    faiss.write_index(
-        index,
-        os.path.join(output_dir, "events.index")
-    )
+    # Création du dossier de sauvegarde
+    os.makedirs(output_dir, exist_ok=True)
+
+    # Sauvegarde de l'index
+    index_path = os.path.join(output_dir, "events.index")
+    faiss.write_index(index, index_path)
+
+    # Sauvegarde des métadonnées
     metadata = chunks.to_dict(orient="records")
     metadata = sanitize_json(metadata)
 
-    with open(
-        os.path.join(output_dir, "events_metadata.json"),
-        "w",
-        encoding="utf-8"
-    ) as file:
+    metadata_path = os.path.join(
+        output_dir,
+        "events_metadata.json"
+    )
+
+    with open(metadata_path, "w", encoding="utf-8") as file:
         json.dump(
             metadata,
             file,
             ensure_ascii=False,
             indent=2,
-            default=str,
-            allow_nan=False
+            allow_nan=False,
+            default=str
         )
 
-    print("Faiss OK")
+    print("\nIndex FAISS créé.")
     print(f"Nombre de vecteurs : {index.ntotal}")
-    print(f"Dimension : {dimension}")
+    print(f"Dimensions : {dimension}")
+
     return index
 
 
-def load_faiss_index(index_path="models/events.index", metadata_path="models/events_metadata.json"):
+# ============================================================
+# CHARGEMENT DE L'INDEX
+# ============================================================
+
+def load_faiss_index(
+    index_path="models/events.index",
+    metadata_path="models/events_metadata.json"
+):
+    """Charge l'index FAISS et les métadonnées."""
 
     index = faiss.read_index(index_path)
 
     with open(metadata_path, "r", encoding="utf-8") as file:
         metadata = json.load(file)
 
+    if index.ntotal != len(metadata):
+        raise ValueError(
+            "L'index et les métadonnées ne contiennent pas "
+            "le même nombre d'éléments."
+        )
+
     return index, metadata
 
 
-def search_events(query, model, index, metadata, top_k=5):
+# ============================================================
+# RECHERCHE SEMANTIQUE
+# ============================================================
 
-    # J'encode
+def search_events(query, model, index, metadata, top_k=5):
+    """
+    Recherche les événements les plus proches
+    d'une question grâce à leurs embeddings.
+    """
+
+    if not query or not query.strip():
+        raise ValueError("La question ne peut pas être vide.")
+
+    if top_k <= 0:
+        raise ValueError("top_k doit être supérieur à zéro.")
+
+    if index.ntotal == 0:
+        return []
+
+    # Transformation de la question en vecteur
     query_vector = model.encode(
         [query],
         convert_to_numpy=True,
         normalize_embeddings=True
     ).astype("float32")
 
-    # Et je recherche
-    top_k = min(top_k, index.ntotal)
-    scores, indices = index.search(query_vector, top_k)
+    # Recherche des vecteurs les plus proches
+    number_results = min(top_k, index.ntotal)
+
+    scores, indices = index.search(
+        query_vector,
+        number_results
+    )
 
     results = []
 
@@ -87,25 +134,35 @@ def search_events(query, model, index, metadata, top_k=5):
 
         event = metadata[idx].copy()
         event["similarity"] = float(score)
+
         results.append(event)
 
     return results
 
 
+# ============================================================
+# CONVERSION DES DONNEES POUR JSON
+# ============================================================
+
 def sanitize_json(value):
-    """Convertit les valeurs non compatibles JSON en valeurs standard."""
+    """Convertit les valeurs numériques en types compatibles JSON."""
+
     if isinstance(value, dict):
         return {
-            key: sanitize_json(val)
-            for key, val in value.items()
+            key: sanitize_json(item)
+            for key, item in value.items()
         }
 
     if isinstance(value, list):
-        return [sanitize_json(item) for item in value]
+        return [
+            sanitize_json(item)
+            for item in value
+        ]
 
     if isinstance(value, (float, np.floating)):
-        if np.isnan(value):
+        if not np.isfinite(value):
             return None
+
         return float(value)
 
     if isinstance(value, np.integer):

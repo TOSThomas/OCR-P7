@@ -14,10 +14,8 @@ API_URL = (
     "catalog/datasets/evenements-publics-openagenda/exports/json"
 )
 
-REGION = "Île-de-France"
+VILLE = "Paris"
 
-# On récupère les événements dont la dernière occurrence
-# commence au moins 365 jours avant la date actuelle.
 DATE_MIN = (
     datetime.now(timezone.utc) - timedelta(days=365)
 ).strftime("%Y-%m-%d")
@@ -31,14 +29,14 @@ def recuperer_agenda():
 
     params = {
         "where": (
-            f'location_region = "{REGION}" '
+            f'location_city = "{VILLE}" '
             f'AND lastdate_begin >= "{DATE_MIN}"'
         ),
         "timezone": "Europe/Paris"
     }
 
     print("Récupération des événements OpenAgenda...")
-    print(f"Région : {REGION}")
+    print(f"Ville : {VILLE}")
     print(f"Date minimale : {DATE_MIN}")
 
     response = requests.get(
@@ -51,7 +49,6 @@ def recuperer_agenda():
 
     events = response.json()
 
-    # Vérification du format de la réponse
     if isinstance(events, dict):
         events = events.get("results", [])
 
@@ -61,78 +58,79 @@ def recuperer_agenda():
 
     df = pd.json_normalize(events)
 
-    print(f"\nNombre d'événements récupérés : {len(df)}")
+    print(f"Événements récupérés : {len(df)}")
 
     return df
 
 
 # ============================================================
-# ANALYSE DU DATAFRAME
+# ANALYSE DES DONNEES
 # ============================================================
 
-def analyser_df(df_events):
+def analyser_df(df):
 
-    if df_events.empty:
+    if df.empty:
         print("Le DataFrame est vide.")
         return
 
-    print("\n==== INFORMATIONS GENERALES ====")
-    df_events.info()
+    print("\nInformations générales :")
+    df.info()
 
-    print("\n==== COLONNES CONSTANTES ====")
+    print("\nNombre de valeurs manquantes :")
+    print(df.isna().sum().sort_values(ascending=False))
 
-    for col in df_events.columns:
-        if df_events[col].nunique(dropna=False) <= 1:
-            print(col)
+    print("\nExemples d'événements :")
+    print(df[["title_fr", "location_city"]].head())
 
-    print("\n==== POURCENTAGE DE VALEURS MANQUANTES ====")
-
-    nan_percent = (
-        df_events.isna()
-        .mean()
-        .mul(100)
-        .sort_values(ascending=False)
-    )
-
-    print(nan_percent)
-
-    print("\n==== EXEMPLES DE VALEURS ====")
-
-    for col in df_events.columns:
-
-        print(f"\n--- {col} ---")
-
+    if "uid" in df.columns:
         print(
-            df_events[col]
-            .head()
-            .to_string(index=False)
+            "\nNombre de doublons :",
+            df["uid"].duplicated().sum()
         )
-
-    print("\n==== VERIFICATION DES DOUBLONS ====")
-
-    if "uid" in df_events.columns:
-
-        duplicates = df_events["uid"].duplicated().sum()
-
-        print(f"Nombre de doublons : {duplicates}")
-
-    else:
-        print("Colonne uid absente.")
 
 
 # ============================================================
 # NETTOYAGE DES DONNEES
 # ============================================================
 
-def nettoyer_df(df_events):
+def nettoyer_df(df):
 
-    if df_events.empty:
-        return df_events.copy()
+    if df.empty:
+        return df.copy()
 
-    df_events = df_events.copy()
+    df = df.copy()
 
     # --------------------------------------------------------
-    # 1. Suppression des colonnes inutiles
+    # 1. Vérification du champ de localisation
+    # --------------------------------------------------------
+
+    if "location_city" not in df.columns:
+        raise ValueError(
+            "La colonne location_city est absente. "
+            "Impossible de garantir que les données concernent Paris."
+        )
+
+    # --------------------------------------------------------
+    # 2. Conservation de Paris uniquement
+    # --------------------------------------------------------
+
+    df = df[
+        df["location_city"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
+        .str.casefold()
+        == VILLE.casefold()
+    ].copy()
+
+    print(f"Événements situés à Paris : {len(df)}")
+
+    if df.empty:
+        print("Aucun événement parisien conservé.")
+        return df
+
+    # --------------------------------------------------------
+    # 3. Suppression des colonnes inutiles
     # --------------------------------------------------------
 
     columns_to_drop = [
@@ -149,51 +147,48 @@ def nettoyer_df(df_events):
         "links",
     ]
 
-    df_events = df_events.drop(
+    df = df.drop(
         columns=columns_to_drop,
         errors="ignore"
     )
 
     # --------------------------------------------------------
-    # 2. Suppression des événements sans titre
+    # 4. Suppression des événements sans titre
     # --------------------------------------------------------
 
-    if "title_fr" in df_events.columns:
+    if "title_fr" not in df.columns:
+        raise ValueError("La colonne title_fr est absente.")
 
-        df_events = df_events.dropna(
-            subset=["title_fr"]
-        )
+    df = df.dropna(subset=["title_fr"])
 
-        df_events = df_events[
-            df_events["title_fr"].astype(str).str.strip() != ""
-        ]
+    df = df[
+        df["title_fr"].astype(str).str.strip() != ""
+    ].copy()
 
     # --------------------------------------------------------
-    # 3. Suppression des doublons
+    # 5. Suppression des doublons
     # --------------------------------------------------------
 
-    if "uid" in df_events.columns:
-
-        df_events = df_events.drop_duplicates(
+    if "uid" in df.columns:
+        df = df.drop_duplicates(
             subset=["uid"],
             keep="last"
         )
 
     # --------------------------------------------------------
-    # 4. Conversion des âges
+    # 6. Conversion des âges
     # --------------------------------------------------------
 
     for col in ["age_min", "age_max"]:
 
-        if col in df_events.columns:
-
-            df_events[col] = pd.to_numeric(
-                df_events[col],
+        if col in df.columns:
+            df[col] = pd.to_numeric(
+                df[col],
                 errors="coerce"
             ).astype("Int64")
 
     # --------------------------------------------------------
-    # 5. Conversion des dates
+    # 7. Conversion des dates
     # --------------------------------------------------------
 
     date_columns = [
@@ -206,26 +201,24 @@ def nettoyer_df(df_events):
 
     for col in date_columns:
 
-        if col in df_events.columns:
-
-            df_events[col] = pd.to_datetime(
-                df_events[col],
+        if col in df.columns:
+            df[col] = pd.to_datetime(
+                df[col],
                 errors="coerce",
                 utc=True
             )
 
     # --------------------------------------------------------
-    # 6. Création de colonnes standardisées
+    # 8. Création des colonnes standardisées
     # --------------------------------------------------------
 
-    # Dates
-    if "firstdate_begin" in df_events.columns:
-        df_events["date_start"] = df_events["firstdate_begin"]
+    if "firstdate_begin" in df.columns:
+        df["date_start"] = df["firstdate_begin"]
 
-    if "lastdate_end" in df_events.columns:
-        df_events["date_end"] = df_events["lastdate_end"]
+    if "lastdate_end" in df.columns:
+        df["date_end"] = df["lastdate_end"]
 
-    # Lieu
+    # Création d'une localisation complète
     location_columns = [
         "location_name",
         "location_address",
@@ -233,35 +226,33 @@ def nettoyer_df(df_events):
         "location_city",
     ]
 
-    available_location_columns = [
+    available_columns = [
         col for col in location_columns
-        if col in df_events.columns
+        if col in df.columns
     ]
 
-    if available_location_columns:
+    if available_columns:
 
-        df_events["location"] = (
-            df_events[available_location_columns]
+        df["location"] = (
+            df[available_columns]
             .fillna("")
             .astype(str)
             .agg(", ".join, axis=1)
         )
 
-        df_events["location"] = (
-            df_events["location"]
+        df["location"] = (
+            df["location"]
             .str.replace(r"(,\s*)+", ", ", regex=True)
             .str.strip(" ,")
         )
 
-    # Description
-    if "description_fr" in df_events.columns:
-        df_events["description"] = df_events["description_fr"]
+    # Standardisation du titre et de la description
+    df["title"] = df["title_fr"]
 
-    # Titre
-    if "title_fr" in df_events.columns:
-        df_events["title"] = df_events["title_fr"]
+    if "description_fr" in df.columns:
+        df["description"] = df["description_fr"]
 
     print("\nNettoyage terminé.")
-    print(f"Nombre d'événements conservés : {len(df_events)}")
+    print(f"Événements conservés : {len(df)}")
 
-    return df_events
+    return df
