@@ -66,7 +66,7 @@ def retrieve_events(question, history=None, top_k=5):
 def format_date(value):
     
     if not value:
-        return "Date absente"
+        return "Non renseignée"
 
     try:
         date = datetime.fromisoformat(str(value))
@@ -79,7 +79,7 @@ def format_date(value):
         return date.strftime("%d/%m/%Y à %Hh%M")
 
     except (ValueError, TypeError):
-        return "Date absente"
+        return "Non renseignée"
 
 
 def format_context(events):

@@ -94,7 +94,7 @@ def test_format_context():
 def test_format_context_empty():
     context = chatbot_module.format_context([])
 
-    assert context == "Aucun événement pertinent trouvé."
+    assert context == "Aucun événement"
 
 
 def test_chatbot_empty_question():
