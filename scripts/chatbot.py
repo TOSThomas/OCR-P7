@@ -20,6 +20,16 @@ index, metadata = load_faiss_index(
 )
 
 
+def reload_index():
+    
+    global index, metadata
+
+    index, metadata = load_faiss_index(
+        "models/events.index",
+        "models/events_metadata.json"
+    )
+
+
 def retrieve_events(question, history=None, top_k=5):
 
     results = search_events(question, model, index, metadata, top_k=top_k * 10)
