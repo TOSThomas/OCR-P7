@@ -4,6 +4,8 @@ from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+import re
+
 from scripts.embedding import model
 from scripts.faiss import load_faiss_index, search_events
 
@@ -19,9 +21,37 @@ index, metadata = load_faiss_index(
     "models/events_metadata.json"
 )
 
+VILLES_NON_COUVERTES = [
+    "versailles",
+    "lyon",
+    "marseille",
+    "lille",
+    "bordeaux",
+    "toulouse",
+    "nantes",
+    "nice",
+    "strasbourg",
+    "rennes",
+    "montpellier",
+    "grenoble"
+]
+
+
+def detect_unsupported_city(question):
+
+    question = question.casefold()
+
+    for city in VILLES_NON_COUVERTES:
+        pattern = rf"\b(?:à|a|dans|vers|près de|autour de)\s+{re.escape(city)}\b"
+
+        if re.search(pattern, question):
+            return city
+
+    return None
+
 
 def reload_index():
-    
+
     global index, metadata
 
     index, metadata = load_faiss_index(
@@ -169,6 +199,11 @@ def chatbot(question, history=None):
 
     if not question or not question.strip():
         raise ValueError("Question vide")
+
+    unsupported_city = detect_unsupported_city(question)
+
+    if unsupported_city:
+        return (f"La ville de {unsupported_city.title()} n'est pas couverte par ma base de données.", [])
 
     if history is None:
         history = []

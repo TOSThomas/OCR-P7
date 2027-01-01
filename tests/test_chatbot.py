@@ -133,3 +133,16 @@ def test_chatbot(monkeypatch):
     assert returned_events == events
 
     fake_chain.invoke.assert_called_once()
+
+
+def test_chatbot_unsupported_city(monkeypatch):
+
+    def unexpected_retrieval(*args, **kwargs):
+        pytest.fail("La recherche FAISS ne devrait pas être exécutée")
+
+    monkeypatch.setattr(chatbot_module, "retrieve_events", unexpected_retrieval)
+    response, events = chatbot_module.chatbot("Je cherche des événements à Versailles.")
+
+    assert "Versailles" in response
+    assert "n'est pas couverte" in response
+    assert events == []

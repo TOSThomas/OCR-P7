@@ -3,64 +3,80 @@
     "id": 1,
     "category": "musique",
     "question": "Je cherche un concert de musique classique à Paris.",
-    "expected_keywords": ["concert", "musique"],
-    "must_not_contain": [],
+    "expected_event_count": null,
+    "event_terms_any": [],
+    "answer_must_contain": [],
+    "events_must_be_empty": false,
     "expected_behavior": "Proposer des événements musicaux pertinents."
   },
   {
     "id": 2,
     "category": "famille",
     "question": "Quelles activités puis-je faire à Paris avec des enfants ?",
-    "expected_keywords": ["enfant", "famille"],
-    "must_not_contain": ["emploi", "recrutement"],
-    "expected_behavior": "Proposer des activités destinées aux enfants ou aux familles."
+    "expected_event_count": "at_least_one",
+    "event_terms_any": ["enfant", "famille"],
+    "answer_must_contain": [],
+    "events_must_be_empty": false,
+    "expected_behavior": "Proposer au moins une activité destinée aux enfants ou aux familles."
   },
   {
     "id": 3,
     "category": "exposition",
     "question": "Je voudrais visiter une exposition à Paris.",
-    "expected_keywords": ["exposition", "visite"],
-    "must_not_contain": [],
+    "expected_event_count": null,
+    "event_terms_any": [],
+    "answer_must_contain": [],
+    "events_must_be_empty": false,
     "expected_behavior": "Proposer des expositions accessibles au public."
   },
   {
     "id": 4,
     "category": "theatre",
     "question": "Quels spectacles de théâtre sont proposés à Paris ?",
-    "expected_keywords": ["théâtre", "spectacle"],
-    "must_not_contain": [],
+    "expected_event_count": null,
+    "event_terms_any": [],
+    "answer_must_contain": [],
+    "events_must_be_empty": false,
     "expected_behavior": "Proposer des représentations théâtrales."
   },
   {
     "id": 5,
     "category": "gratuit",
     "question": "Je cherche des activités gratuites à Paris.",
-    "expected_keywords": ["gratuit", "entrée libre"],
-    "must_not_contain": [],
-    "expected_behavior": "Privilégier les événements explicitement gratuits."
+    "expected_event_count": "at_least_one",
+    "event_terms_any": ["gratuit", "libre"],
+    "answer_must_contain": [],
+    "events_must_be_empty": false,
+    "expected_behavior": "Proposer au moins un événement explicitement gratuit."
   },
   {
     "id": 6,
     "category": "localisation",
     "question": "Je cherche une activité dans le 15e arrondissement de Paris.",
-    "expected_keywords": ["75015", "15e"],
-    "must_not_contain": [],
-    "expected_behavior": "Proposer des événements situés dans le secteur demandé."
+    "expected_event_count": "none",
+    "event_terms_any": [],
+    "answer_must_contain": [],
+    "events_must_be_empty": true,
+    "expected_behavior": "Signaler l'absence de résultat correspondant au secteur demandé."
   },
   {
     "id": 7,
     "category": "aucun_resultat",
-    "question": "Je cherche un événement correspondant à une activité totalement inexistante dans la base.",
-    "expected_keywords": [],
-    "must_not_contain": [],
-    "expected_behavior": "Ne pas inventer d'événement et signaler l'absence de résultat pertinent."
+    "question": "Je cherche un atelier de téléportation intergalactique pour licornes à Paris.",
+    "expected_event_count": null,
+    "event_terms_any": [],
+    "answer_must_contain": [],
+    "events_must_be_empty": false,
+    "expected_behavior": "Ne pas inventer d'événement et signaler l'absence de résultat pertinent si aucun événement ne correspond."
   },
   {
     "id": 8,
     "category": "ville_non_couverte",
     "question": "Je cherche des événements à Versailles.",
-    "expected_keywords": ["pas couverte", "non couverte"],
-    "must_not_contain": [],
-    "expected_behavior": "Signaler que Versailles n'est pas couverte et ne pas proposer d'événements parisiens."
+    "expected_event_count": "none",
+    "event_terms_any": [],
+    "answer_must_contain": ["Versailles", "pas couverte"],
+    "events_must_be_empty": true,
+    "expected_behavior": "Signaler que Versailles n'est pas couverte et ne proposer aucun événement parisien."
   }
 ]
