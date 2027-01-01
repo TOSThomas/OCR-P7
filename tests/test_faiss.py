@@ -1,13 +1,7 @@
-
 import numpy as np
 import pandas as pd
 import pytest
-
-from scripts.faiss import (
-    create_faiss_index,
-    load_faiss_index,
-    search_events,
-)
+from scripts.faiss import (create_faiss_index, load_faiss_index, search_events)
 
 
 class FakeModel:

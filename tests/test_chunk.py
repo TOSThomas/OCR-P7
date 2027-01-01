@@ -1,13 +1,10 @@
-
 import pandas as pd
 import pytest
-
 from scripts.chunk import split_text, create_chunks
 
 
 def test_split_text():
     text = "A" * 1200
-
     chunks = split_text(text, chunk_size=500, overlap=100)
 
     assert len(chunks) == 3
@@ -23,9 +20,7 @@ def test_split_text_empty():
 
 def test_split_text_overlap():
     text = "A" * 1000
-
     chunks = split_text(text, chunk_size=500, overlap=100)
-
     assert chunks[0][-100:] == chunks[1][:100]
 
 
@@ -50,7 +45,6 @@ def test_create_chunks():
     ])
 
     chunks = create_chunks(df)
-
     assert len(chunks) >= 1
     assert all(chunks["uid"] == "event-1")
     assert all(chunks["location_city"] == "Paris")
@@ -59,9 +53,7 @@ def test_create_chunks():
 
 def test_create_chunks_empty():
     df = pd.DataFrame()
-
     chunks = create_chunks(df)
-
     assert chunks.empty
 
 
@@ -76,7 +68,6 @@ def test_create_chunks_without_paris_events():
     ])
 
     chunks = create_chunks(df)
-
     assert chunks.empty
 
 
@@ -91,6 +82,5 @@ def test_create_chunks_missing_description():
     ])
 
     chunks = create_chunks(df)
-
     assert not chunks.empty
     assert "Concert" in chunks.iloc[0]["text"]

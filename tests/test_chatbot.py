@@ -1,8 +1,5 @@
-
 from unittest.mock import MagicMock
-
 import pytest
-
 from scripts import chatbot as chatbot_module
 
 

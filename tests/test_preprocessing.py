@@ -1,20 +1,9 @@
-
 import pandas as pd
 import pytest
+from scripts.preprocessing import (recuperer_agenda, nettoyer_df, API_URL)
 
-from scripts.preprocessing import (
-    recuperer_agenda,
-    nettoyer_df,
-    API_URL,
-)
-
-
-# ============================================================
-# TESTS DE RECUPERATION DES EVENEMENTS
-# ============================================================
 
 def test_recuperer_agenda():
-    """Vérifie la récupération des événements depuis l'API."""
 
     class FakeResponse:
         def raise_for_status(self):
@@ -51,7 +40,6 @@ def test_recuperer_agenda():
 
 
 def test_recuperer_agenda_vide(monkeypatch):
-    """Vérifie le comportement lorsque l'API ne retourne rien."""
 
     class FakeResponse:
         def raise_for_status(self):
@@ -72,7 +60,6 @@ def test_recuperer_agenda_vide(monkeypatch):
 
 
 def test_recuperer_agenda_erreur_api(monkeypatch):
-    """Vérifie la propagation d'une erreur HTTP."""
 
     def fake_get(*args, **kwargs):
         raise RuntimeError("Erreur API")
@@ -86,12 +73,7 @@ def test_recuperer_agenda_erreur_api(monkeypatch):
         recuperer_agenda()
 
 
-# ============================================================
-# TESTS DE NETTOYAGE DES DONNEES
-# ============================================================
-
 def test_nettoyer_df():
-    """Vérifie le nettoyage et la conservation des événements parisiens."""
 
     df = pd.DataFrame([
         {
@@ -141,7 +123,6 @@ def test_nettoyer_df():
 
 
 def test_nettoyer_df_sans_colonne_ville():
-    """Vérifie qu'une erreur est levée si la ville est absente."""
 
     df = pd.DataFrame([
         {"uid": "event-1", "title_fr": "Concert"}
@@ -152,7 +133,6 @@ def test_nettoyer_df_sans_colonne_ville():
 
 
 def test_nettoyer_df_sans_colonne_titre():
-    """Vérifie qu'une erreur est levée si le titre est absent."""
 
     df = pd.DataFrame([
         {"uid": "event-1", "location_city": "Paris"}
@@ -163,10 +143,6 @@ def test_nettoyer_df_sans_colonne_titre():
 
 
 def test_nettoyer_df_vide():
-    """Vérifie le traitement d'un DataFrame vide."""
-
     df = pd.DataFrame()
-
     result = nettoyer_df(df)
-
     assert result.empty

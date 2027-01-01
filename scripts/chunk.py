@@ -1,14 +1,8 @@
-
 import json
 import pandas as pd
 
 
-# ============================================================
-# UTILITAIRES
-# ============================================================
-
 def get_text_value(row, column):
-    """Récupère une valeur sous forme de texte."""
 
     value = row.get(column)
 
@@ -25,8 +19,7 @@ def get_text_value(row, column):
 
 
 def get_structured_value(row, column):
-    """Conserve les valeurs structurées lorsqu'elles existent."""
-
+    
     value = row.get(column)
 
     if value is None:
@@ -52,29 +45,21 @@ def get_structured_value(row, column):
     return value
 
 
-# ============================================================
-# DECOUPAGE DU TEXTE
-# ============================================================
-
-
 def split_text(text, chunk_size=500, overlap=100):
-    """
-    Découpe un texte en morceaux de taille limitée.
-    Chaque morceau reprend une partie du précédent
-    pour conserver le contexte.
-    """
-
+    
     if not isinstance(text, str) or not text.strip():
         return []
 
     if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
-        raise ValueError("Paramètres de découpage invalides.")
+        raise ValueError("Paramètres invalides")
 
+    # On sépare le texte
     text = text.strip()
     chunks = []
 
     step = chunk_size - overlap
 
+    # Et on assemble les morceaux de texte en différents chunks
     for start in range(0, len(text), step):
         chunk = text[start:start + chunk_size]
         chunks.append(chunk)
@@ -82,36 +67,20 @@ def split_text(text, chunk_size=500, overlap=100):
     return chunks
 
 
-
-# ============================================================
-# CREATION DES CHUNKS
-# ============================================================
-
 def create_chunks(df, chunk_size=500, overlap=100):
-    """
-    Transforme les événements de Paris en documents
-    utilisables pour la recherche sémantique.
-    """
 
     if df.empty:
-        print("Aucun événement à transformer.")
+        print("Evénement absent")
         return pd.DataFrame()
 
-    # Sécurité : on ne conserve que les événements parisiens.
+    # Je massure juste qu'on a des événements à Paris
     if "location_city" not in df.columns:
-        raise ValueError("La colonne location_city est absente.")
+        raise ValueError("location_city absente")
 
-    df = df[
-        df["location_city"]
-        .fillna("")
-        .astype(str)
-        .str.strip()
-        .str.casefold()
-        == "paris"
-    ].copy()
+    df = df[df["location_city"].fillna("").astype(str).str.strip().str.casefold() == "paris"].copy()
 
     if df.empty:
-        print("Aucun événement situé à Paris.")
+        print("Aucun événement à Paris")
         return pd.DataFrame()
 
     records = []
@@ -126,14 +95,11 @@ def create_chunks(df, chunk_size=500, overlap=100):
         if not title:
             continue
 
-        # Informations utiles à la recherche
         location = get_text_value(row, "location")
         location_name = get_text_value(row, "location_name")
         location_address = get_text_value(row, "location_address")
-
         conditions = get_text_value(row, "conditions_fr")
 
-        # Construction du texte à vectoriser
         text_parts = [
             f"Titre : {title}"
         ]
@@ -155,14 +121,10 @@ def create_chunks(df, chunk_size=500, overlap=100):
 
         enriched_text = "\n".join(text_parts)
 
-        # Découpage du texte
-        chunks = split_text(
-            enriched_text,
-            chunk_size=chunk_size,
-            overlap=overlap
-        )
+        # Et la découpe
+        chunks = split_text(enriched_text, chunk_size=chunk_size, overlap=overlap)
 
-        # Métadonnées conservées pour les réponses du chatbot
+        # Puis on garde les métadonnées
         for chunk_id, chunk in enumerate(chunks):
 
             records.append({
